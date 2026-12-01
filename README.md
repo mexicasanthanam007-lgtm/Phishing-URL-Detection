@@ -45,7 +45,7 @@ These features are converted into numerical values and provided to the Machine L
 
 Machine Learning Model
 
-We used a **Random Forest Classifier** for phishing URL classification.
+We used a Random Forest Classifier for phishing URL classification.
 
 The model was trained using the prepared phishing URL dataset and saved as:
 
@@ -78,31 +78,8 @@ The user can:
 2. Click the analysis button.
 3. Extract URL-level features.
 4. Get a Machine Learning prediction.
-5. View the result as **Phishing** or **Legitimate**.
+5. View the result as Phishing or Legitimate.
 6. View the model performance metrics.
-
-Project Structure
-
-text
-Phishing-URL-Detection/
-│
-├── dataset/
-│   ├── PhishingData.csv
-│   └── phishingdata_clean.csv
-│
-├── models/
-│   ├── random_forest_model.joblib
-│   └── url_only_model.joblib
-│
-├── src/
-│   ├── app.py
-│   ├── url_analyzer.py
-│   ├── train_model.py
-│   ├── train_url_model.py
-│   └── prepare_dataset.py
-│
-├── README.md
-└── requirements.txt
 
 Technologies Used
 
