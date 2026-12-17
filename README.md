@@ -1,127 +1,110 @@
- Phishing URL Detection
+# PhishLens — Phishing URL Detection System
 
-A Machine Learning-based web application that detects whether a given URL is **Phishing** or **Legitimate** using a Random Forest classifier.
+*A Machine Learning-Based Web Application for URL Security Analysis*
 
-Project Overview
+## Overview
 
-Phishing websites are designed to trick users into sharing sensitive information such as usernames, passwords, and other personal details. This project analyzes URL-level characteristics and uses Machine Learning to identify potentially suspicious URLs.
+PhishLens is a machine learning-based web application designed to analyse URLs and classify them as potentially phishing or legitimate. It uses a trained Random Forest classification model to examine selected URL-based features and generate a prediction.
 
-The system takes a URL from the user, extracts important URL features, sends them to a trained Random Forest model, and displays the predicted result through a Streamlit dashboard.
+The application features an interactive Streamlit dashboard that displays the classification result and the model-estimated confidence score for a submitted URL.
 
-How the Project Works
+## Key Features
 
-text
+- **URL Analysis:** Accepts URLs for analysis.
+- **Machine Learning Classification:** Uses a trained Random Forest model.
+- **URL Feature Extraction:** Extracts nine selected features from submitted URLs.
+- **Prediction Results:** Displays PHISHING or LEGITIMATE classification.
+- **Confidence Score:** Displays the model-estimated probability associated with the prediction.
+- **Interactive Dashboard:** Provides a user-friendly interface built with Streamlit.
+- **Trained Model Integration:** Loads the saved model using Joblib.
 
-1 . User enters URL
-       
-2 . URL Feature Extraction
-       
-3 . 9 URL-level Features
-       
-4 . Random Forest ML Model
-       
-5 . Prediction
-       
-PHISHING / LEGITIMATE
-       
-Streamlit Dashboard
+## Technology Stack
 
+| Technology                | Purpose                             |
+| ------------------------- | ----------------------------------- |
+| Python                    | Core programming language           |
+| Streamlit                 | Web application and dashboard       |
+| Scikit-learn              | Machine learning implementation     |
+| Random Forest             | URL classification algorithm        |
+| Pandas                    | Data handling and processing        |
+| Joblib                    | Loading the trained model           |
+| HTML and CSS              | Dashboard styling                   |
+| Git and GitHub            | Version control and project hosting |
+| Streamlit Community Cloud | Web application deployment          |
 
-URL Features Used
+## Machine Learning Model
 
-The URL-only model uses the following 9 features:
+PhishLens uses a trained **Random Forest Classifier** to classify URLs based on nine selected URL-based features.
 
-- IP Address detection
-- URL Length
-- URL Shortening Service
-- `@` Symbol
-- Double Slash Redirecting
-- Prefix/Suffix
-- Subdomain
-- Port
-- HTTPS Token
+The model produces one of two classification labels:
 
-These features are converted into numerical values and provided to the Machine Learning model.
+- `-1` — PHISHING
+- `1` — LEGITIMATE
 
-Machine Learning Model
+The application presents the predicted classification and a model-estimated confidence score through the Streamlit dashboard.
 
-We used a Random Forest Classifier for phishing URL classification.
+## URL Features
 
-The model was trained using the prepared phishing URL dataset and saved as:
+The model uses the following nine features:
 
-text
-models/url_only_model.joblib
+1. `having_IPhaving_IP_Address` — Checks for an IP address used as the URL's host.
+2. `URLURL_Length` — Examines the URL length.
+3. `Shortining_Service` — Checks for URL-shortening services.
+4. `having_At_Symbol` — Checks for the presence of the `@` symbol.
+5. `double_slash_redirecting` — Examines a double-slash URL pattern.
+6. `Prefix_Suffix` — Checks for a hyphen in the domain name.
+7. `having_Sub_Domain` — Examines the number of subdomains.
+8. `port` — Checks for a port specification in the URL.
+9. `HTTPS_token` — Examines the URL for the HTTPS token pattern.
 
+These features help the model identify URL characteristics associated with phishing.
 
-The dataset contains **11,055 records** with phishing and legitimate URL-related feature data.
+## Project Structure
 
-Model Performance
+```text
+PhishLens/
+├── dataset/
+│   └── phishingdata_clean.csv
+├── models/
+│   └── url_only_model.joblib
+├── src/
+│   ├── app.py
+│   ├── url_analyzer.py
+│   ├── train_url_model.py
+│   ├── train_model.py
+│   └── prepare_dataset.py
+├── requirements.txt
+└── README.md
+```
 
-The URL-only Random Forest model was evaluated using a held-out test dataset.
+## How to Use
 
-Metric           Score 
+1. Open the PhishLens web application.
+2. Enter the URL you want to analyse.
+3. Click the **ANALYSE URL** button.
+4. View the classification result.
+5. Review the model-estimated confidence score.
 
-Accuracy        74.17% 
-Precision       83.67% 
-Recall          66.61%
-F1 Score        74.17% 
+## Deployment
 
-These values represent the overall performance of the trained model on the test dataset and are not the accuracy of an individual URL.
+PhishLens is designed to run as a Streamlit web application and can be deployed using Streamlit Community Cloud.
 
- Web Application
+The deployment uses the project files hosted in GitHub, with `src/app.py` as the application entry point and `requirements.txt` specifying the Python dependencies.
 
-The project uses Streamlit to provide a simple web interface.
+## Limitations
 
-The user can:
+- **Prediction Errors:** The model may occasionally misclassify phishing or legitimate URLs.
+- **Limited Features:** The system analyses nine URL-based features and may not detect every type of phishing attack.
+- **Dataset Dependency:** Model performance depends on the quality and variety of the training dataset.
+- **No Real-Time Website Verification:** The current system does not independently verify live website content or reputation.
+- **Uncertain Predictions:** The confidence score is a model-estimated probability and does not guarantee that a URL is safe.
+- **New Phishing Techniques:** Newly created phishing URLs may have patterns that the trained model has not learned.
 
-1. Enter a URL.
-2. Click the analysis button.
-3. Extract URL-level features.
-4. Get a Machine Learning prediction.
-5. View the result as Phishing or Legitimate.
-6. View the model performance metrics.
+## Future Enhancements
 
-Technologies Used
+- Integrate real-time website reputation checking.
+- Improve the model using more diverse and updated datasets.
+- Explore additional URL features.
+- Improve prediction reliability through further testing and probability calibration.
+- Enhance the dashboard with additional analysis features.
 
-Python
-Pandas
-Scikit-learn
-Random Forest
-Joblib
-Streamlit
-
- How to Run
- 
- 1. Create and activate the virtual environment
-
-python -m venv .venv
-
-
-Windows:
-
-powershell
-
-.\.venv\Scripts\Activate.ps1
-
-2. Install dependencies
-
-powershell
-
-pip install -r requirements.txt
-
- 3. Train the URL-only model
-
-powershell
-.\.venv\Scripts\python.exe src\train_url_model.py
-
- 4. Run the Streamlit application
-
-powershell
-.\.venv\Scripts\python.exe -m streamlit run src/app.py
-
-
-The application will open in the browser.
-
-Testing
-
-The application can be tested using different
