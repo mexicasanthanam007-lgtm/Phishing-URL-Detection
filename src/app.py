@@ -1,300 +1,985 @@
-
 from pathlib import Path
 import sys
+from urllib.parse import urlparse
 
 import joblib
 import pandas as pd
 import streamlit as st
 
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import (
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-)
+# ============================================================
+# PHISHLENS - Machine Learning-Based Phishing URL Detection
+# ============================================================
 
-ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = ROOT / "models" / "url_only_model.joblib"
-DATASET_PATH = ROOT / "dataset" / "phishingdata_clean.csv"
+BASE_DIR = Path(__file__).resolve().parents[1]
+SRC_DIR = BASE_DIR / "src"
+MODEL_PATH = BASE_DIR / "models" / "url_only_model.joblib"
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from url_analyzer import extract_url_features
-
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 st.set_page_config(
-    page_title="THREATVISION | URL Security",
-    page_icon="🛡️",
+    page_title="PhishLens | URL Security",
+    page_icon="🔎",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
+# Use the existing project feature extractor.
+try:
+    from url_analyzer import extract_url_features
+    FEATURE_IMPORT_ERROR = None
+except Exception as exc:
+    extract_url_features = None
+    FEATURE_IMPORT_ERROR = str(exc)
+
+
+@st.cache_resource
+def load_model(model_path):
+    return joblib.load(model_path)
+
+
+model = None
+MODEL_ERROR = None
+
+if MODEL_PATH.exists():
+    try:
+        model = load_model(str(MODEL_PATH))
+    except Exception as exc:
+        MODEL_ERROR = str(exc)
+else:
+    MODEL_ERROR = f"Model file not found: {MODEL_PATH}"
+
+
+# ============================================================
+# SESSION STATE
+# ============================================================
+
+if "page" not in st.session_state:
+    st.session_state.page = "Dashboard"
+
+if "scan_history" not in st.session_state:
+    st.session_state.scan_history = []
+
+if "latest_result" not in st.session_state:
+    st.session_state.latest_result = None
+
+
+# ============================================================
+# PROFESSIONAL LIGHT THEME
+# ============================================================
+
 st.markdown("""
 <style>
-#MainMenu, footer, header, [data-testid="stSidebar"],
-[data-testid="stToolbar"] {display:none !important;}
+@import url(
+'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap'
+);
+
+:root {
+    --navy: #10233F;
+    --navy-deep: #0B1930;
+    --blue: #1769D2;
+    --blue-hover: #0E56B7;
+    --cyan: #16A8D8;
+    --text: #1D2C40;
+    --muted: #66768A;
+    --line: #DCE5EF;
+    --surface: #FFFFFF;
+    --page: #F4F7FB;
+    --green: #16835D;
+    --red: #C73A50;
+}
+
+html, body, [class*="css"] {
+    font-family: 'DM Sans', sans-serif;
+}
 
 .stApp {
-    background:
-        radial-gradient(ellipse at 15% 5%, #102b20 0%, transparent 38%),
-        radial-gradient(ellipse at 90% 30%, #071b22 0%, transparent 35%),
-        #050807;
-    color: #e5fff0;
+    background: var(--page);
+    color: var(--text);
 }
+
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+#MainMenu, footer {
+    visibility: hidden;
+}
+
 .block-container {
-    max-width: 1150px;
+    max-width: 1220px;
     padding-top: 1.5rem;
-    padding-bottom: 4rem;
+    padding-bottom: 2rem;
 }
-h1, h2, h3 {color:#eafff1 !important;}
+
+h1, h2, h3, h4, p, label {
+    color: var(--text);
+}
+
+p {
+    line-height: 1.7;
+}
+
 .brand {
-    color:#00ff99; font-size:20px; font-weight:800;
-    letter-spacing:3px;
+    font-family: 'Manrope', sans-serif;
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: -0.8px;
+    color: var(--navy);
 }
-.status {
-    color:#00ff99; border:1px solid #176b49;
-    border-radius:30px; padding:8px 14px;
-    font-size:12px; text-align:center;
+
+.brand .accent {
+    color: var(--blue);
 }
+
+.brand-sub {
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 2px;
+    margin-top: 2px;
+}
+
+.top-status {
+    display: inline-block;
+    padding: 7px 11px;
+    border: 1px solid #C8DCEC;
+    background: #EAF3FC;
+    color: #20588E;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
 .hero {
-    padding:45px 20px; text-align:center;
-    border:1px solid #173e2c; border-radius:22px;
-    background:linear-gradient(140deg,#0c1b12,#07100d 65%,#07151a);
-    box-shadow:0 0 45px #00ff9910;
+    background: linear-gradient(115deg, #10233F, #173B65);
+    border-radius: 18px;
+    padding: 36px;
+    margin: 25px 0;
+    color: #FFFFFF;
+    box-shadow: 0 12px 30px rgba(16, 35, 63, 0.12);
 }
-.eyebrow {
-    color:#00ff99; font-size:12px;
-    letter-spacing:4px; font-weight:bold;
+
+.hero .eyebrow {
+    color: #A9DDFB;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
 }
+
 .hero-title {
-    font-size:clamp(34px,6vw,64px);
-    font-weight:900; letter-spacing:2px; margin:15px 0;
+    color: #FFFFFF;
+    font-family: 'Manrope', sans-serif;
+    font-size: clamp(32px, 4.4vw, 49px);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -1.5px;
+    margin: 15px 0;
 }
-.hero-title span {color:#00ff99;}
-.section-label {
-    color:#00ff99; font-size:12px;
-    letter-spacing:3px; font-weight:bold;
+
+.hero-title .accent {
+    color: #7BD7FF;
 }
-div[data-testid="stMetric"] {
-    background:linear-gradient(145deg,#0d1c13,#08100c);
-    border:1px solid #1c4931; border-radius:14px;
-    padding:18px;
+
+.hero-copy {
+    color: #D5E2F0;
+    font-size: 14px;
+    line-height: 1.8;
+    max-width: 720px;
 }
-div[data-testid="stMetricLabel"] {color:#9fbdac;}
-div[data-testid="stMetricValue"] {color:#00ff99;}
-div.stButton > button,
-div[data-testid="stFormSubmitButton"] button {
-    background:#00ff99; color:#031108;
-    border:0; border-radius:10px;
-    font-weight:800; min-height:48px;
+
+.hero .top-status {
+    background: rgba(255,255,255,0.09);
+    color: #EAF6FF;
+    border-color: rgba(255,255,255,0.22);
+    margin-right: 5px;
 }
-div[data-baseweb="input"] input {
-    background:#07100b; color:#eafff1;
+
+.section-title {
+    font-family: 'Manrope', sans-serif;
+    color: var(--navy);
+    font-size: 23px;
+    font-weight: 800;
+    margin: 8px 0;
 }
+
+.section-copy {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+    margin-bottom: 16px;
+}
+
+.eyebrow {
+    color: var(--blue);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+}
+
+.panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 22px;
+}
+
+.stTextInput label,
+.stSelectbox label {
+    color: var(--text) !important;
+    font-weight: 600 !important;
+}
+
+.stTextInput input {
+    background: #FFFFFF !important;
+    color: #203650 !important;
+    border: 1px solid #C8D6E6 !important;
+    border-radius: 9px !important;
+    min-height: 48px;
+    caret-color: #1769D2 !important;
+}
+
+.stTextInput input::placeholder {
+    color: #8190A3 !important;
+    opacity: 1 !important;
+}
+
+.stTextInput input:focus {
+    border-color: var(--blue) !important;
+    box-shadow: 0 0 0 1px var(--blue) !important;
+}
+
+.stFormSubmitButton button {
+    background: var(--blue) !important;
+    color: #FFFFFF !important;
+    border: 1px solid var(--blue) !important;
+    border-radius: 9px !important;
+    min-height: 46px;
+    font-weight: 700 !important;
+}
+
+.stFormSubmitButton button:hover {
+    background: var(--blue-hover) !important;
+    border-color: var(--blue-hover) !important;
+}
+
+.stButton button {
+    background: #FFFFFF;
+    color: var(--navy);
+    border: 1px solid #CBD7E5;
+    border-radius: 8px;
+    font-weight: 600;
+}
+
+.stButton button:hover {
+    color: var(--blue);
+    border-color: var(--blue);
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+}
+
+.result {
+    padding: 22px;
+    border-radius: 12px;
+    margin: 18px 0;
+}
+
+.result.bad {
+    background: #FFF2F3;
+    border: 1px solid #F1C4CB;
+}
+
+.result.good {
+    background: #EDF9F3;
+    border: 1px solid #B9E4CF;
+}
+
+.result-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    margin-bottom: 7px;
+}
+
+.result-copy {
+    color: #43546A;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.data-box {
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+    min-height: 88px;
+    overflow-wrap: anywhere;
+}
+
+.data-value {
+    font-family: 'Manrope', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--navy);
+}
+
+.data-label {
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 1px;
+    margin-top: 7px;
+    text-transform: uppercase;
+}
+
+.stat-card {
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 19px;
+    min-height: 105px;
+}
+
+.stat-value {
+    color: var(--navy);
+    font-family: 'Manrope', sans-serif;
+    font-size: 28px;
+    font-weight: 800;
+}
+
+.stat-label {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 5px;
+}
+
+.info-box {
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 19px;
+    min-height: 130px;
+}
+
+.info-no {
+    color: var(--blue);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
+.info-heading {
+    font-family: 'Manrope', sans-serif;
+    color: var(--navy);
+    font-size: 15px;
+    font-weight: 800;
+    margin: 11px 0 6px;
+}
+
+.info-copy {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.stDataFrame {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+[data-testid="stDataFrame"] * {
+    color: #203650;
+}
+
 .footer {
-    text-align:center; color:#799987;
-    font-size:12px; padding:25px 0;
+    background: var(--navy-deep);
+    border-radius: 13px;
+    margin-top: 42px;
+    padding: 24px;
+    color: #D0DCEC;
+    text-align: center;
+    font-size: 11px;
+    line-height: 1.9;
+}
+
+.footer .brand {
+    color: #FFFFFF;
+    font-size: 22px;
+}
+
+.footer .brand .accent {
+    color: #7BD7FF;
+}
+
+hr {
+    border-color: var(--line) !important;
+}
+
+@media (max-width: 700px) {
+    .hero {
+        padding: 23px;
+    }
+
+    .hero-title {
+        font-size: 32px;
+    }
+
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-@st.cache_resource
-def load_model():
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            "URL-only model missing. Run src/train_url_model.py first."
+# ============================================================
+# URL VALIDATION AND FEATURE PREPARATION
+# ============================================================
+
+def normalise_url(raw_url: str) -> str:
+    value = raw_url.strip()
+
+    if not value:
+        raise ValueError("Enter a website URL first.")
+
+    if any(ch.isspace() for ch in value):
+        raise ValueError("The URL must not contain spaces.")
+
+    if not value.lower().startswith(("http://", "https://")):
+        value = "https://" + value
+
+    parsed = urlparse(value)
+
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("Only HTTP and HTTPS URLs are supported.")
+
+    if not parsed.hostname or "." not in parsed.hostname:
+        raise ValueError("Enter a valid URL with a domain name.")
+
+    if parsed.username or parsed.password:
+        raise ValueError("URLs containing embedded login credentials are not accepted.")
+
+    try:
+        parsed.port
+    except ValueError:
+        raise ValueError("The URL contains an invalid port number.")
+
+    return value
+
+
+def prepare_features(url: str) -> pd.DataFrame:
+    if extract_url_features is None:
+        raise RuntimeError(
+            "Could not import extract_url_features from "
+            "src/url_analyzer.py. " + str(FEATURE_IMPORT_ERROR)
         )
-    return joblib.load(MODEL_PATH)
 
+    extracted = extract_url_features(url)
 
-@st.cache_data
-def calculate_metrics():
-    """Evaluate the saved model on the same reproducible held-out split."""
-    if not DATASET_PATH.exists():
-        raise FileNotFoundError("Cleaned dataset not found.")
-
-    df = pd.read_csv(DATASET_PATH)
-    df.columns = df.columns.str.strip()
-
-    model = load_model()
-    features = list(model.feature_names_in_)
-
-    X = df[features]
-    y = df["Result"]
-
-    _, X_test, _, y_test = train_test_split(
-        X,
-        y,
-        test_size=0.2,
-        random_state=42,
-        stratify=y,
-    )
-
-    predictions = model.predict(X_test)
-
-    return {
-        "accuracy": accuracy_score(y_test, predictions),
-        "precision": precision_score(
-            y_test, predictions, pos_label=1, zero_division=0
-        ),
-        "recall": recall_score(
-            y_test, predictions, pos_label=1, zero_division=0
-        ),
-        "f1": f1_score(
-            y_test, predictions, pos_label=1, zero_division=0
-        ),
-    }
-
-
-# Header
-left, right = st.columns([3, 1])
-
-with left:
-    st.markdown(
-        '<div class="brand">🛡 THREATVISION</div>',
-        unsafe_allow_html=True,
-    )
-
-with right:
-    st.markdown(
-        '<div class="status">● ML ENGINE READY</div>',
-        unsafe_allow_html=True,
-    )
-
-st.markdown("---")
-
-st.markdown("""
-<div class="hero">
-    <div class="eyebrow">URL SECURITY ANALYSIS</div>
-    <div class="hero-title">DETECT THREATS.<br>
-    <span>STAY SECURE.</span></div>
-    <p style="color:#a7c5b4">
-        Enter a URL to inspect its features and obtain an
-        experimental machine-learning classification.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-
-st.write("")
-st.markdown(
-    '<div class="section-label">01 / URL ANALYSIS</div>',
-    unsafe_allow_html=True,
-)
-st.subheader("Scan a website")
-
-with st.form("url_scan_form"):
-    url = st.text_input(
-        "Target URL",
-        placeholder="https://example.com",
-    )
-    submitted = st.form_submit_button(
-        "⚡ ANALYSE URL",
-        use_container_width=True,
-    )
-
-if submitted:
-    if not url.strip():
-        st.warning("Please enter a URL.")
+    if isinstance(extracted, pd.DataFrame):
+        features = extracted.copy()
+    elif isinstance(extracted, pd.Series):
+        features = extracted.to_frame().T
+    elif isinstance(extracted, dict):
+        features = pd.DataFrame([extracted])
     else:
-        try:
-            model = load_model()
-            features = extract_url_features(url)
+        features = pd.DataFrame(extracted)
 
-            # Ensure the analyzer and model have matching feature names.
-            expected = list(model.feature_names_in_)
-            missing = [name for name in expected if name not in features]
+    expected = (
+        list(getattr(model, "feature_names_in_", []))
+        if model is not None else []
+    )
 
-            if missing:
-                raise ValueError(
-                    f"URL analyzer is missing model features: {missing}"
-                )
+    if expected:
+        missing = [name for name in expected if name not in features.columns]
 
-            X = pd.DataFrame(
-                [[features[name] for name in expected]],
-                columns=expected,
+        if missing:
+            raise ValueError(
+                "Feature extractor output does not match the model. "
+                "Missing: " + ", ".join(missing)
             )
 
-            prediction = int(model.predict(X)[0])
+        features = features.reindex(columns=expected)
 
-            st.markdown("---")
+    if features.empty or features.isnull().any().any():
+        raise ValueError("Feature extraction returned empty or missing values.")
+
+    return features
+
+
+def analyze_url(raw_url: str):
+    if model is None:
+        raise RuntimeError(MODEL_ERROR or "The trained model could not be loaded.")
+
+    clean_url = normalise_url(raw_url)
+    features = prepare_features(clean_url)
+    prediction = model.predict(features)[0]
+
+    # This project uses -1 for phishing and 1 for legitimate.
+    is_phishing = str(prediction).strip().lower() in {"-1", "phishing"}
+
+    confidence = None
+
+    if hasattr(model, "predict_proba"):
+        probabilities = model.predict_proba(features)[0]
+        classes = list(model.classes_)
+
+        index = next(
+            (i for i, cls in enumerate(classes)
+             if str(cls) == str(prediction)),
+            None
+        )
+
+        if index is not None:
+            confidence = float(probabilities[index]) * 100
+
+    return is_phishing, confidence, features, clean_url
+
+
+# ============================================================
+# SCAN ACTION
+# ============================================================
+
+def run_scan(raw_url: str):
+    try:
+        with st.spinner("Analysing URL characteristics..."):
+            is_phishing, confidence, features, clean_url = analyze_url(raw_url)
+
+        result = {
+            "url": clean_url,
+            "is_phishing": is_phishing,
+            "confidence": confidence,
+            "features": features.to_dict(orient="records")[0],
+        }
+
+        st.session_state.latest_result = result
+
+        st.session_state.scan_history.insert(0, {
+            "URL": clean_url,
+            "Classification": "Phishing" if is_phishing else "Legitimate",
+            "Confidence": (
+                f"{confidence:.2f}%"
+                if confidence is not None else "Unavailable"
+            ),
+        })
+
+        # Keep the most recent 10 scans in this session.
+        st.session_state.scan_history = st.session_state.scan_history[:10]
+
+    except Exception as exc:
+        st.error(f"Could not analyse this URL: {exc}")
+
+
+# ============================================================
+# RESULT DISPLAY
+# ============================================================
+
+def show_result(result):
+    if not result:
+        return
+
+    phishing = result["is_phishing"]
+
+    if phishing:
+        st.markdown("""
+        <div class="result bad">
+            <div class="result-title" style="color:#C73A50">
+                POTENTIAL PHISHING URL
+            </div>
+            <div class="result-copy">
+                The model classified this URL as phishing. Avoid entering
+                passwords or personal information unless you independently
+                verify the destination.
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.markdown("""
+        <div class="result good">
+            <div class="result-title" style="color:#16835D">
+                CLASSIFIED AS LEGITIMATE
+            </div>
+            <div class="result-copy">
+                The model classified this URL as legitimate based on its
+                extracted features. This result does not guarantee that
+                the website is safe.
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    left, right = st.columns(2)
+
+    with left:
+        classification = "PHISHING" if phishing else "LEGITIMATE"
+        st.markdown(
+            f"""
+            <div class="data-box">
+                <div class="data-value">{classification}</div>
+                <div class="data-label">Model classification</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with right:
+        confidence = result["confidence"]
+        confidence_text = (
+            f"{confidence:.2f}%"
+            if confidence is not None else "Unavailable"
+        )
+
+        st.markdown(
+            f"""
+            <div class="data-box">
+                <div class="data-value">{confidence_text}</div>
+                <div class="data-label">
+                    Model-estimated confidence, not a safety score
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("#### Submitted URL")
+    st.code(result["url"], language="text")
+
+    st.markdown("#### Extracted URL features")
+    feature_df = pd.DataFrame(
+        list(result["features"].items()),
+        columns=["Feature", "Value"],
+    )
+    st.dataframe(
+        feature_df,
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.caption(
+        "This is a local machine-learning prediction. "
+        "It does not perform a live reputation check or guarantee website safety."
+    )
+
+
+# ============================================================
+# HEADER AND NAVIGATION
+# ============================================================
+
+header_left, header_right = st.columns([2, 3])
+
+with header_left:
+    st.markdown(
+        '<div class="brand">⌕ Phish<span class="accent">Lens</span></div>'
+        '<div class="brand-sub">URL SECURITY INTELLIGENCE</div>',
+        unsafe_allow_html=True,
+    )
+
+with header_right:
+    nav_columns = st.columns(4)
+
+    for col, page in zip(
+        nav_columns,
+        ["Dashboard", "Scanner", "History", "About"],
+    ):
+        with col:
+            if st.button(page, key=f"nav_{page}", use_container_width=True):
+                st.session_state.page = page
+                st.rerun()
+
+st.markdown(
+    '<div style="height:1px;background:#DCE5EF;margin:18px 0 22px"></div>',
+    unsafe_allow_html=True,
+)
+
+
+# ============================================================
+# DASHBOARD PAGE
+# ============================================================
+
+if st.session_state.page == "Dashboard":
+
+    st.markdown("""
+    <div class="hero">
+        <div class="eyebrow">MACHINE LEARNING / URL THREAT ANALYSIS</div>
+        <div class="hero-title">
+            See the link.<br>
+            <span class="accent">Spot the threat.</span>
+        </div>
+        <div class="hero-copy">
+        
+    """, unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="eyebrow">URL SCANNER</div>'
+        '<div class="section-title">Analyse a website URL</div>'
+        '<div class="section-copy">'
+        'Enter a complete URL or a domain name. PhishLens analyses '
+        'the URL features without opening the submitted website.'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.form("dashboard_scan", clear_on_submit=False):
+        url_input = st.text_input(
+            "Website URL",
+            placeholder="https://example.com",
+        )
+        submitted = st.form_submit_button(
+            "⌕  ANALYSE URL",
+            use_container_width=True,
+        )
+
+    if submitted:
+        run_scan(url_input)
+
+    if st.session_state.latest_result:
+        st.markdown("### Latest analysis")
+        show_result(st.session_state.latest_result)
+
+    # Counts are based only on scans retained in this session.
+    history = st.session_state.scan_history
+    phishing_count = sum(
+        item["Classification"] == "Phishing" for item in history
+    )
+    legitimate_count = sum(
+        item["Classification"] == "Legitimate" for item in history
+    )
+
+    st.markdown("---")
+    st.markdown(
+        '<div class="eyebrow">SESSION OVERVIEW</div>'
+        '<div class="section-title">Your recent activity</div>'
+        '<div class="section-copy">'
+        'Counts reflect the recent scans retained in this browser session, '
+        'not all-time project usage.'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    stat_cols = st.columns(3)
+
+    stats = [
+        (str(len(history)), "Recent scans retained"),
+        (str(phishing_count), "Classified as phishing"),
+        (str(legitimate_count), "Classified as legitimate"),
+    ]
+
+    for col, (value, label) in zip(stat_cols, stats):
+        with col:
             st.markdown(
-                '<div class="section-label">02 / SCAN REPORT</div>',
+                f"""
+                <div class="stat-card">
+                    <div class="stat-value">{value}</div>
+                    <div class="stat-label">{label}</div>
+                </div>
+                """,
                 unsafe_allow_html=True,
             )
 
-            if prediction == -1:
-                st.error("⚠️ MODEL CLASSIFICATION: PHISHING")
-            elif prediction == 1:
-                st.success("🛡️ MODEL CLASSIFICATION: LEGITIMATE")
-            else:
-                st.warning(f"Unknown model class: {prediction}")
+    st.markdown("---")
+    st.markdown(
+        '<div class="eyebrow">HOW IT WORKS</div>'
+        '<div class="section-title">A straightforward analysis process</div>',
+        unsafe_allow_html=True,
+    )
 
-            st.write("**URL analysed:**", url)
+    workflow_columns = st.columns(3)
 
-            st.warning(
-                "Experimental prediction only. This model uses a limited "
-                "set of URL features and may misclassify real websites. "
-                "A LEGITIMATE result does not prove a website is safe."
+    workflow = [
+        (
+            "01",
+            "Submit a URL",
+            "Enter the website address you want the model to examine.",
+        ),
+        (
+            "02",
+            "Extract features",
+            "The existing project code prepares URL features for the model.",
+        ),
+        (
+            "03",
+            "Review the result",
+            "Read the predicted classification and inspect the feature values.",
+        ),
+    ]
+
+    for col, (number, title, description) in zip(
+        workflow_columns, workflow
+    ):
+        with col:
+            st.markdown(
+                f"""
+                <div class="info-box">
+                    <div class="info-no">{number} / STEP</div>
+                    <div class="info-heading">{title}</div>
+                    <div class="info-copy">{description}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
 
-            with st.expander("View extracted URL features"):
-                st.json(features)
 
-        except Exception as exc:
-            st.error(f"Analysis failed: {exc}")
+# ============================================================
+# URL SCANNER PAGE
+# ============================================================
 
+elif st.session_state.page == "Scanner":
 
-# Model metrics
-st.write("")
-st.markdown("---")
-st.markdown(
-    '<div class="section-label">03 / MODEL PERFORMANCE</div>',
-    unsafe_allow_html=True,
-)
-st.subheader("Held-out dataset evaluation")
-
-try:
-    metrics = calculate_metrics()
-    m1, m2, m3, m4 = st.columns(4)
-
-    m1.metric("Test Accuracy", f"{metrics['accuracy']:.2%}")
-    m2.metric("Precision", f"{metrics['precision']:.2%}")
-    m3.metric("Recall", f"{metrics['recall']:.2%}")
-    m4.metric("F1 Score", f"{metrics['f1']:.2%}")
-
-    st.caption(
-        "These metrics describe performance on a held-out dataset split, "
-        "not the correctness of the URL currently entered."
+    st.markdown(
+        '<div class="eyebrow">URL SCANNER</div>'
+        '<div class="section-title">Website address analysis</div>'
+        '<div class="section-copy">'
+        'Run a local model prediction and inspect the extracted URL features.'
+        '</div>',
+        unsafe_allow_html=True,
     )
-except Exception as exc:
-    st.error(f"Could not calculate model metrics: {exc}")
+
+    with st.form("scanner_form", clear_on_submit=False):
+        url_input = st.text_input(
+            "Website URL",
+            placeholder="https://example.com",
+        )
+        submitted = st.form_submit_button(
+            "⌕  ANALYSE URL",
+            use_container_width=True,
+        )
+
+    if submitted:
+        run_scan(url_input)
+
+    if st.session_state.latest_result:
+        show_result(st.session_state.latest_result)
 
 
-# Workflow
-st.markdown("---")
-st.markdown(
-    '<div class="section-label">04 / HOW IT WORKS</div>',
-    unsafe_allow_html=True,
-)
-c1, c2, c3 = st.columns(3)
+# ============================================================
+# HISTORY PAGE
+# ============================================================
 
-with c1:
-    st.markdown("### 01 · Input")
-    st.write("Enter the URL you want to analyse.")
+elif st.session_state.page == "History":
 
-with c2:
-    st.markdown("### 02 · Analyse")
-    st.write("Extract URL features and run the Random Forest model.")
+    st.markdown(
+        '<div class="eyebrow">SESSION RECORDS</div>'
+        '<div class="section-title">Recent URL analyses</div>'
+        '<div class="section-copy">'
+        'The history is kept in the current Streamlit session. '
+        'It is not a permanent database.'
+        '</div>',
+        unsafe_allow_html=True,
+    )
 
-with c3:
-    st.markdown("### 03 · Review")
-    st.write("Review the classification and extracted features.")
+    if st.session_state.scan_history:
+        history_df = pd.DataFrame(st.session_state.scan_history)
 
-st.markdown("---")
+        st.dataframe(
+            history_df,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        if st.button("Clear session history"):
+            st.session_state.scan_history = []
+            st.session_state.latest_result = None
+            st.rerun()
+
+    else:
+        st.info("No URLs have been analysed in this session yet.")
+
+
+# ============================================================
+# ABOUT PAGE
+# ============================================================
+
+elif st.session_state.page == "About":
+
+    st.markdown(
+        '<div class="eyebrow">ABOUT PHISHLENS</div>'
+        '<div class="section-title">'
+        'Machine learning for phishing URL awareness'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    st.write(
+        "PhishLens is an academic phishing URL detection project. "
+        "It uses URL feature extraction and a locally trained Random "
+        "Forest classifier to predict whether a URL resembles phishing "
+        "or legitimate examples from its training data."
+    )
+
+    st.markdown("### Technologies used")
+
+    tech_left, tech_right = st.columns(2)
+
+    with tech_left:
+        st.markdown("""
+        <div class="panel">
+            <b>Python</b><br>
+            <span style="color:#66768A">
+                Application logic and URL analysis
+            </span><br><br>
+            <b>Streamlit</b><br>
+            <span style="color:#66768A">
+                Dashboard and user interface
+            </span><br><br>
+            <b>pandas</b><br>
+            <span style="color:#66768A">
+                Organising extracted feature values
+            </span>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with tech_right:
+        st.markdown("""
+        <div class="panel">
+            <b>scikit-learn</b><br>
+            <span style="color:#66768A">
+                Machine-learning model tools
+            </span><br><br>
+            <b>Random Forest</b><br>
+            <span style="color:#66768A">
+                Classification model used by this project
+            </span><br><br>
+            <b>joblib</b><br>
+            <span style="color:#66768A">
+                Loading the saved model file
+            </span>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown("### Important limitations")
+
+    st.warning(
+        "PhishLens analyses URL features using its local model. "
+        "It does not currently check live website reputation, inspect "
+        "the website's page content, or verify current threat-intelligence "
+        "feeds. A legitimate classification is not proof that a URL is safe."
+    )
+
+
+# ============================================================
+# FOOTER AND SETUP ERRORS
+# ============================================================
+
 st.markdown("""
 <div class="footer">
-    THREATVISION · PHISHING URL DETECTION<br>
-    Built with Python · Streamlit · Random Forest
+    <div class="brand">⌕ Phish<span class="accent">Lens</span></div>
+    See the link. Spot the threat.<br>
 </div>
 """, unsafe_allow_html=True)
+
+if model is None:
+    st.error("Model loading issue: " + str(MODEL_ERROR))
+
+if FEATURE_IMPORT_ERROR:
+    st.error(
+        "Feature extraction import issue: " + FEATURE_IMPORT_ERROR
+
+    )
+
+
+
